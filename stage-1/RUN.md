@@ -29,7 +29,10 @@ docker restart exposure-stage-1
 ```
 
 `POST /_test/reset` replaces the journal with the reset. `GET /_test/export` returns the
-journal as one JSON document and `POST /_test/import` restores the service from one.
+journal as one JSON document, sealed with a digest, and `POST /_test/import` restores the
+service from one. An import first checks the document's fields, its digest and a full replay
+into a fresh state, so a document the service did not produce (an unknown field, an edited,
+dropped, added or reordered entry) is `422` and changes nothing.
 
 ## Choices worth knowing
 

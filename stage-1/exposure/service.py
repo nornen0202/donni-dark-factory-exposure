@@ -4,6 +4,7 @@
 is checked in the order of section 4: the token, what the caller may do, the ids in the path,
 the body, a repeated key, `stale_time`, then the state the request needs.
 """
+import hmac
 import json
 import sys
 import threading
@@ -16,6 +17,13 @@ from .planner import Planner
 from .state import State
 
 FORMAT = "exposure-journal/1"
+SEAL_KEY = b"exposure-journal/1 export seal"
+
+
+def seal(lines) -> str:
+    """The digest of an export's entries: an edited, dropped, added or reordered entry changes
+    it, so only a document this service produced is imported."""
+    return hmac.new(SEAL_KEY, "\n".join(lines).encode("utf-8"), "sha256").hexdigest()
 
 
 def dump(value) -> bytes:
@@ -173,24 +181,32 @@ class Service:  # pylint: disable=too-many-instance-attributes
         return 204, b""
 
     def _export(self) -> bytes:
-        return ('{"format":"%s","entries":[' % FORMAT + ",".join(self.lines) + "]}").encode()
+        return ('{"format":"%s","entries":[%s],"digest":"%s"}' % (
+            FORMAT, ",".join(self.lines), seal(self.lines))).encode()
 
     def _import(self, raw):
+        """Restore from an export. The whole document is verified before anything changes:
+        its fields, its digest (so no entry was edited, dropped, added or reordered) and a
+        full replay into a fresh state."""
         try:
-            document = validation.parse_json(raw)
-            if not isinstance(document, dict) or document.get("format") != FORMAT \
-                    or not isinstance(document.get("entries"), list):
-                raise ValueError("not an export of this service")
+            document = validation.fields(validation.parse_json(raw),
+                                         ("format", "entries", "digest"), what="the document")
             entries = document["entries"]
-            if not all(isinstance(entry, dict) and "e" in entry for entry in entries):
+            if document["format"] != FORMAT or not isinstance(entries, list) \
+                    or not isinstance(document["digest"], str):
+                raise ValueError("not an export of this service")
+            if not all(isinstance(entry, dict) and "e" in entry and set(entry) <= {"e", "i"}
+                       for entry in entries):
                 raise ValueError("an entry is malformed")
+            lines = [json.dumps(entry, separators=(",", ":")) for entry in entries]
+            if not hmac.compare_digest(seal(lines), document["digest"]):
+                raise ValueError("the digest does not match the entries")
             if entries:
                 first = entries[0]["e"]
                 if not isinstance(first, dict) or first.get("t") != "reset":
                     raise ValueError("an export starts with a reset")
                 check_reset(first["body"])
-            state, kept = self._replay(
-                [json.dumps(entry, separators=(",", ":")) for entry in entries])
+            state, kept = self._replay(lines)
         except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError,
                 ApiError) as problem:
             raise invalid("the document is not an export of this service: %s" % problem) \

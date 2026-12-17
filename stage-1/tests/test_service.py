@@ -368,6 +368,33 @@ class Persistence(unittest.TestCase):
         self.assertEqual(two.call("POST", "/_test/import", raw=b"nope")[0], 422)
         self.assertEqual(two.get("/summary", "ops"), before)
 
+    def test_import_refuses_documents_the_service_did_not_produce(self):
+        one = fresh()
+        libz(one)
+        advisory(one)
+        scan(one, "d1", 0, libz="1.0.0")
+        document = one.call("GET", "/_test/export")[1]
+        two = fresh()
+        before = two.get("/summary", "ops")
+        text = json.dumps(document)
+        forged = [{**document, "zz_extra": 1},
+                  json.loads(text.replace('"tt2"', '"forged-token"')),
+                  json.loads(text.replace('"severity": 75', '"severity": 76')),
+                  {**document, "entries": document["entries"][:-1]},
+                  {**document, "entries": document["entries"][::-1]},
+                  {**document, "entries": [{**document["entries"][0], "zz": 1}]
+                   + document["entries"][1:]},
+                  {k: v for k, v in document.items() if k != "digest"},
+                  {**document, "digest": "0" * 64}]
+        for number, bad in enumerate(forged):
+            self.assertEqual(two.call("POST", "/_test/import", body=bad)[0], 422, number)
+            self.assertEqual(two.get("/summary", "ops"), before, number)
+            self.assertEqual(two.get("/deployments/d2", "forged-token")[0], 401, number)
+        self.assertEqual(two.call("POST", "/_test/import", body=document)[0], 204)
+        self.assertEqual(len(two.get("/exposures", "ops")[1]["exposures"]), 1)
+        again = two.call("GET", "/_test/export")[1]
+        self.assertEqual(again, document)
+
     def test_reset_validation(self):
         c = fresh()
         libz(c)
