@@ -38,7 +38,9 @@ journal as one JSON document and `POST /_test/import` restores the service from 
   behind (counting exposures that version would open); it values a candidate by the weight it
   removes over the next twelve days (the fix-by step, known exploits, and an advisory's
   likelihood as the chance it will be exploited); the best candidates fill the slots. It
-  never leaves a slot unused while an allowed upgrade could still close an exposure.
+  never leaves a slot unused while an allowed upgrade could still close an exposure, and
+  slots nothing could close bring packages up to the newest release where that opens no
+  exposure.
 * **Retries.** The idempotency record is kept per caller (not per token) with the first
   response, including refusals, and survives restarts.
 * **Layout.** `exposure/endpoints.py` (routes, validation, decisions), `state.py` (the world and

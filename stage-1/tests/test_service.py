@@ -302,6 +302,24 @@ class Plans(unittest.TestCase):
         self.assertEqual({u["version"] for u in upgrades}, {"1.3.0"})
 
 
+class SpareSlots(unittest.TestCase):
+    def setUp(self):
+        self.c = fresh()
+        libz(self.c)
+        for deployment in ("d1", "d2", "d3"):
+            scan(self.c, deployment, 0, libz="1.0.0")
+
+    def test_spare_slots_bring_packages_up_to_date(self):
+        upgrades = self.c.post("/plans", "ops", {"day": 0, "slots": 2})[1]["plan"]["upgrades"]
+        self.assertEqual([(u["deployment_id"], u["version"]) for u in upgrades],
+                         [("d1", "1.2.0"), ("d2", "1.2.0")])
+
+    def test_spare_slots_never_open_an_exposure(self):
+        advisory(self.c, "A9", ranges=[{"introduced": "1.2.0", "fixed": None}])
+        self.assertEqual(self.c.post("/plans", "ops", {"day": 0, "slots": 3})[1]["plan"][
+            "upgrades"], [])
+
+
 class Persistence(unittest.TestCase):
     def test_restart_replays_everything(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -11,7 +11,8 @@ behind, counting the exposures that version would open, and values the candidate
 it removes over a horizon of days: an exposure's weight steps up five-fold the day after its
 fix-by day and ten-fold once its advisory is exploited, and an advisory that is not yet
 exploited carries its likelihood as the chance that it will be. The best candidates fill the
-slots.
+slots. Slots that nothing could close are not wasted: they bring packages up to the newest
+release, where that opens no exposure, so that fewer exposures open later.
 """
 import bisect
 import math
@@ -29,6 +30,7 @@ class Tuning:
     exploit_days: float = 10.0      # mean days from publication to exploitation, when it is
     urgency: float = 0.1            # extra value of acting today per day to the next window
     prefer_newest: bool = True      # among equal outcomes, move to the newest version
+    spare: bool = True              # use slots nothing closes to bring packages up to date
 
 
 class Candidate:  # pylint: disable=too-few-public-methods
@@ -56,9 +58,34 @@ class Planner:
         self._sums = {}
         candidates = self._candidates(state, day)
         candidates.sort(key=lambda c: (-c.benefit, c.deployment_id, c.package))
-        chosen = sorted(candidates[:slots], key=lambda c: (c.deployment_id, c.package))
+        chosen = candidates[:slots]
+        if self.tuning.spare and len(chosen) < slots:
+            taken = {(c.deployment_id, c.package) for c in chosen}
+            chosen += self._spare(state, day, taken, slots - len(chosen))
+        chosen.sort(key=lambda c: (c.deployment_id, c.package))
         return [{"deployment_id": c.deployment_id, "package": c.package,
                  "version": rules.format_version(c.version)} for c in chosen]
+
+    @staticmethod
+    def _spare(state, day, taken, room) -> list:
+        """Upgrades to the newest release that open no exposure, for slots nothing closes."""
+        found = []
+        weekday = day % 7
+        for deployment_id in state.deployment_ids:
+            deployment = state.deployments[deployment_id]
+            if weekday not in deployment.window_set:
+                continue
+            for package, running in deployment.packages.items():
+                versions = state.releases[package]
+                newest = versions[-1]
+                if (deployment_id, package) in taken or newest <= running \
+                        or not state.cover(package, newest) <= state.cover(package, running):
+                    continue
+                behind = len(versions) - bisect.bisect_right(versions, running)
+                found.append(Candidate(deployment_id, package, newest,
+                                       deployment.criticality * behind))
+        found.sort(key=lambda c: (-c.benefit, c.deployment_id, c.package))
+        return found[:room]
 
     def _candidates(self, state, day: int) -> list:
         found = []

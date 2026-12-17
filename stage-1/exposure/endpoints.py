@@ -8,7 +8,7 @@ import bisect
 import re
 
 from . import rules, validation
-from .errors import ApiError, conflict, invalid, not_found
+from .errors import conflict, invalid, not_found
 
 FEED, SCANNER, OPS, TEAM = "feed", "scanner", "ops", "team"
 AFTER = re.compile(r"(%s)/(%s)" % (rules.IDENT.pattern, rules.IDENT.pattern))
@@ -297,8 +297,10 @@ def respond_plan(state, given, event):
 
 def build_routes(planner):
     """The routing table: `(path pattern, {method: Route})`."""
-    deployment_post = lambda role, validate, check: Route(
-        {role}, deployment_in_path, mutation=Mutation(200, validate, check, respond_deployment))
+    def deployment_post(role, validate, check):
+        return Route({role}, deployment_in_path,
+                     mutation=Mutation(200, validate, check, respond_deployment))
+
     return [
         (("", "summary"), {"GET": Route({OPS}, read=read_summary)}),
         (("", "exposures"), {"GET": Route({OPS, TEAM}, read=read_exposures)}),
