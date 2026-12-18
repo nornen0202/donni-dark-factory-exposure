@@ -299,6 +299,8 @@ class Planner:
             ((site.deployment_id, key, version) for site, bundles in chosen.items()
              for bundle in bundles for key, version in bundle.moves),
             key=lambda u: (u[0], split_key(u[1])))
+        for site in sites:
+            site.bundles = []             # a site and its bundles refer to each other
         return [self._upgrade(state, *upgrade) for upgrade in upgrades]
 
     @staticmethod
@@ -314,53 +316,88 @@ class Planner:
         slots remain, whatever else could close an exposure."""
         for site in sites:
             site.bundles = site.generate({}, frozenset(), slots, thorough=False)
-        picked = self._greedy(sites, slots)
-        plan = {site: [bundle] for site, bundle in picked.items()}
+        plan = self._greedy(sites, slots)
+        self._joined(sites, plan)
         self._forced(sites, plan, slots)
+        self._joined(sites, plan)
         return plan
+
+    def _joined(self, sites, plan):
+        """A deployment takes, besides what it has been given, every set of upgrades that pays
+        and needs no slot beyond those taken: it joins the slots of others."""
+        while True:
+            chosen = self._used(plan)       # no bundle here adds a slot, so it stays the same
+            found = []
+            for site in sites:
+                paying = [bundle for bundle in self._extend(site, plan, chosen, 0)
+                          if bundle.value > EPSILON]
+                if paying:
+                    found.append(max(paying, key=lambda bundle: bundle.value))
+            if not found:
+                return
+            for bundle in found:
+                plan.setdefault(bundle.site, []).append(bundle)
 
     @staticmethod
     def _used(plan):
         return frozenset(slot for bundles in plan.values() for bundle in bundles
                          for slot in bundle.slots)
 
+    @staticmethod
+    def _merge(site, held, bundle):
+        """What a deployment gains by taking `bundle` besides the bundles `held`, which it
+        replaces where they move the same package: `(gain, bundles it would then have)`; None
+        when rule 3 does not allow the upgrades together."""
+        names = {key for key, _ in bundle.moves}
+        kept = [other for other in held if not names.intersection(key for key, _ in other.moves)]
+        moved = {key: version for other in kept for key, version in other.moves}
+        moved.update(bundle.moves)
+        if site.broken(moved) is not None:
+            return None
+        return bundle.value - sum(other.value for other in held if other not in kept), \
+            kept + [bundle]
+
     def _greedy(self, sites, slots):  # pylint: disable=too-many-locals
-        """The bundle each deployment takes, `{site: bundle}`: slots are added in sets, the set
-        that adds the most per slot first, and a deployment takes the best bundle the slots
-        taken so far allow."""
+        """The bundles each deployment takes, `{site: [bundles]}`: slots are added in sets, the
+        set that adds the most per slot first, and a deployment takes the bundles that pay
+        with the slots taken so far."""
         assigned = {}
         while True:
-            chosen = frozenset(slot for bundle in assigned.values() for slot in bundle.slots)
+            chosen = self._used(assigned)
             room = slots - len(chosen)
             free, wanted = [], {}
             for site in sites:
-                current = assigned[site].value if site in assigned else 0.0
+                held = assigned.get(site, [])
                 for bundle in site.bundles:
-                    if bundle.value <= current + EPSILON:
+                    merged = self._merge(site, held, bundle)
+                    if merged is None or merged[0] <= EPSILON:
                         continue
                     need = bundle.slots - chosen
                     if not need:
                         free.append(bundle)
                     elif len(need) <= room:
                         row = wanted.setdefault(need, {})
-                        if bundle.value > row.get(site, (0.0, None))[0]:
-                            row[site] = (bundle.value, bundle)
+                        if merged[0] > row.get(site, (0.0, None))[0]:
+                            row[site] = (merged[0], bundle)
             if free:
-                for bundle in free:
-                    if bundle.value > (assigned[bundle.site].value if bundle.site in assigned
-                                       else 0.0) + EPSILON:
-                        assigned[bundle.site] = bundle
+                self._take(assigned, free)
                 continue
-            best = self._best_slots(wanted, assigned)
+            best = self._best_slots(wanted)
             if best is None:
                 return assigned
-            for site, bundle in best:
-                assigned[site] = bundle
+            self._take(assigned, best)
+
+    def _take(self, assigned, bundles):
+        """Give each deployment the bundles, one after another, that still pay."""
+        for bundle in bundles:
+            merged = self._merge(bundle.site, assigned.get(bundle.site, []), bundle)
+            if merged is not None and merged[0] > EPSILON:
+                assigned[bundle.site] = merged[1]
 
     @staticmethod
-    def _best_slots(wanted, assigned):
-        """The `(site, bundle)` pairs that taking the set of new slots adding the most per slot
-        brings, or None when nothing adds anything."""
+    def _best_slots(wanted):
+        """The bundles that taking the set of new slots adding the most per slot brings, or
+        None when nothing adds anything."""
         top = None
         for need in wanted:
             table = {}
@@ -368,14 +405,13 @@ class Planner:
                 frozenset(part) for size in range(1, len(need) + 1)
                 for part in itertools.combinations(sorted(need, key=repr), size)]
             for part in members:
-                for site, (value, bundle) in wanted.get(part, {}).items():
-                    if value > table.get(site, (0.0, None))[0]:
-                        table[site] = (value, bundle)
-            gain = sum(value - (assigned[site].value if site in assigned else 0.0)
-                       for site, (value, _) in table.items())
+                for site, (gain, bundle) in wanted.get(part, {}).items():
+                    if gain > table.get(site, (0.0, None))[0]:
+                        table[site] = (gain, bundle)
+            gain = sum(found for found, _ in table.values())
             score = gain / len(need)
             if gain > EPSILON and (top is None or score > top[0] + EPSILON):
-                top = (score, [(site, bundle) for site, (_, bundle) in table.items()])
+                top = (score, [bundle for _, bundle in table.values()])
         return None if top is None else top[1]
 
     def _forced(self, sites, plan, slots):

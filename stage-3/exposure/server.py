@@ -1,4 +1,5 @@
 """The HTTP front: a threaded server that hands each request to `Service.handle`."""
+import gc
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -10,6 +11,7 @@ REASONS = {200: "OK", 201: "Created", 204: "No Content", 401: "Unauthorized",
            403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 409: "Conflict",
            422: "Unprocessable Entity", 500: "Internal Server Error"}
 MAX_BODY = 256 * 1024 * 1024
+GC_THRESHOLDS = (50_000, 50, 1_000)
 # The dashboard talks only to the host that served it.
 PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
                "connect-src 'self'")
@@ -70,4 +72,10 @@ def main():
     data = os.environ.get("DATA_DIR", "/data")
     service = Service(Journal(os.path.join(data, "journal.log")))
     service.start()
+    # The world is a big heap of small long-lived objects that do not form cycles: a full
+    # collection of it would stall a request for a fraction of a second, so what has been
+    # built is set aside and the generations are collected far less often.
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(*GC_THRESHOLDS)
     Server(("0.0.0.0", port), service).serve_forever()
