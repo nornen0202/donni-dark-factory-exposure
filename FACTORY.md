@@ -196,6 +196,20 @@ this repository. Each failure changed the factory, not the product.
   development, so all three seats moved to Claude Code. The practice track then passed two
   stages unattended with the new lineup before this run started.
 
+## What was reused
+
+- **Event kit.** The organizers' harness, the Exposure specs and the public simulator, used
+  unchanged.
+- **Product code.** None. Every file under `stage-1/` to `stage-4/` was written by the builder
+  seat in the submitted room. The services use the Python standard library only, on the
+  `python:3.12-slim` base image.
+- **Factory assets made before the run.** The three mandates, the per-seat allow-lists, the
+  reviewer's verification service and the script that copies the last accepted folder forward.
+  They were developed on the practice track and in the earlier runs described above, and were
+  not changed during the submitted run.
+- **Tools.** BAND Desktop with its owned Claude Code runtime, Claude Code, Git and rootless
+  Docker.
+
 ## Limits
 
 - All three seats now share one model family. The reviewer is a different model from the

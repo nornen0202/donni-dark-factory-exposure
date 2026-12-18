@@ -26,10 +26,11 @@ stage.
 | `mandates/` | The standing instructions of the three seats, exactly as loaded in BAND Desktop during the run. |
 | `room.json` | The unedited full download of the BAND room the run happened in. |
 | `usage.json` | Token counts per model from `python -m harness usage`. |
+| `LICENSE` | MIT. |
 
-Everything under `stage-N/` was written and committed by the builder seat. The operator's only
-commits are the first empty commit and the last one, which adds the five items below the stage
-folders in the table.
+Everything under `stage-N/` was written and committed by the builder seat. The operator's
+commits are the first empty commit and the ones after the stage 4 final report. Those add or
+edit only the root items below the stage folders in the table and never touch `stage-N/`.
 
 ## Run a stage
 
