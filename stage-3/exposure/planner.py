@@ -33,6 +33,7 @@ PLAIN_PREFIX = PLAIN + "/"
 SUBSETS = 6                         # largest set of new slots whose every subset is tried
 TRIES = 3                           # newest versions of a kind tried when choosing, not proving
 KINDS = 2                           # kinds of upgrade of a package tried when choosing
+TRIED = 150                         # sets of moves tried to carry out one upgrade when choosing
 
 
 @dataclass(frozen=True)
@@ -166,16 +167,20 @@ class Site:  # pylint: disable=too-many-instance-attributes
                                             or (upper is not None and version >= upper)):
                     yield holder, dep, lower, upper
 
-    def _options(self, moved, problem):
-        """The moves that could mend a broken requirement: the required package into its range
-        or the requiring one to a newer release, the likeliest first."""
+    def _options(self, moved, problem, budget):
+        """The moves that could mend a broken requirement and fit the `budget` (the slots
+        taken, how many more may be): the required package into its range or the requiring one
+        to a newer release, the likeliest first."""
         holder, dep, lower, upper = problem
+        taken, spare = budget
         options = []
         if dep not in moved and dep in self.running:
             options += [(dep, v) for v in self.newer(dep)
                         if (lower is None or v >= lower) and (upper is None or v < upper)]
         if holder not in moved:
             options += [(holder, v) for v in self.newer(holder)]
+        if spare <= 0:
+            options = [option for option in options if self._slot(*option) in taken]
         options.sort(key=lambda option: (self.value(*option), option[1]), reverse=True)
         return options
 
@@ -192,13 +197,14 @@ class Site:  # pylint: disable=too-many-instance-attributes
         """How many slots `extra` ({package key: version key}) takes beyond the `chosen` ones."""
         return sum(self._slot(key, version) not in chosen for key, version in extra.items())
 
-    def mend(self, base, start, chosen, room):
+    def mend(self, base, start, chosen, room, limit=None):
         """Moves, besides those of `base` ({package key: version key}), that carry out `start`
         and leave every requirement holding, and that take at most `room` slots beyond the
         `chosen` ones; None when there are none. Whatever is broken is mended by moving the
         required package into its range or the requiring one to a newer release; a package
         moves once. Every set that rule 3 allows holds one such set of moves, so none is
-        missed."""
+        missed, unless the search is given up after `limit` sets tried (to choose, not to
+        prove)."""
         extra = {start[0]: start[1]}
         if self._new_slots(extra, chosen) > room:
             return None
@@ -206,13 +212,17 @@ class Site:  # pylint: disable=too-many-instance-attributes
         problem = self.broken(moved)
         if problem is None:
             return extra
-        return self._mend(extra, moved, problem, (chosen, room), set())
+        return self._mend(extra, moved, problem, (chosen, room, limit or math.inf), set())
 
     def _mend(self, extra, moved, problem, budget, seen):
-        options = self._options(moved, problem)
+        if len(seen) > budget[2]:
+            return None
+        taken = budget[0]
+        fits = (taken, budget[1] - self._new_slots(extra, taken))
+        options = self._options(moved, problem, fits)
         for other in self.all_broken(moved):
             if other != problem:
-                more = self._options(moved, other)
+                more = self._options(moved, other, fits)
                 if len(more) < len(options):
                     options = more
                 if not options:
@@ -223,7 +233,7 @@ class Site:  # pylint: disable=too-many-instance-attributes
             if marker in seen:
                 continue
             seen.add(marker)
-            if self._new_slots(more, budget[0]) > budget[1]:
+            if self._new_slots(more, taken) > budget[1]:
                 continue
             now = {**moved, key: version}
             found = self.broken(now)
@@ -243,7 +253,8 @@ class Site:  # pylint: disable=too-many-instance-attributes
             for key, version in tries:
                 if key in base:
                     break
-                extra = self.mend(base, (key, version), chosen, room)
+                extra = self.mend(base, (key, version), chosen, room,
+                                  None if thorough else TRIED)
                 if extra is not None:
                     moves = tuple(sorted(extra.items()))
                     if moves not in found:
@@ -318,25 +329,27 @@ class Planner:
             site.bundles = site.generate({}, frozenset(), slots, thorough=False)
         plan = self._greedy(sites, slots)
         self._joined(sites, plan)
+        before = self._used(plan)
         self._forced(sites, plan, slots)
-        self._joined(sites, plan)
+        if self._used(plan) != before:
+            self._joined(sites, plan)
         return plan
 
     def _joined(self, sites, plan):
         """A deployment takes, besides what it has been given, every set of upgrades that pays
         and needs no slot beyond those taken: it joins the slots of others."""
-        while True:
-            chosen = self._used(plan)       # no bundle here adds a slot, so it stays the same
+        chosen = self._used(plan)           # no bundle here adds a slot, so it stays the same
+        asked = sites
+        while asked:
             found = []
-            for site in sites:
+            for site in asked:
                 paying = [bundle for bundle in self._extend(site, plan, chosen, 0)
                           if bundle.value > EPSILON]
                 if paying:
                     found.append(max(paying, key=lambda bundle: bundle.value))
-            if not found:
-                return
             for bundle in found:
                 plan.setdefault(bundle.site, []).append(bundle)
+            asked = [bundle.site for bundle in found]     # the others have nothing more to join
 
     @staticmethod
     def _used(plan):
