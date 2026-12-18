@@ -1,0 +1,24 @@
+{
+  "workspace": "/mnt/l/DF/ExpoD",
+  "sessions": 3,
+  "models": {
+    "claude-sonnet-5-5": {
+      "input": 1328,
+      "cache_write": 2285617,
+      "cache_read": 101962382,
+      "output": 677985,
+      "first": "2026-12-17T23:22:20.235Z",
+      "last": "2026-12-18T09:00:00.316Z",
+      "sessions": 2
+    },
+    "claude-opus-5-5": {
+      "input": 494,
+      "cache_write": 1387098,
+      "cache_read": 34048178,
+      "output": 242508,
+      "first": "2026-12-17T23:23:55.187Z",
+      "last": "2026-12-18T08:59:55.428Z",
+      "sessions": 1
+    }
+  }
+}
