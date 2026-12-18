@@ -22,6 +22,7 @@ from .model import (PLAIN, Advisory, Deployment, Scan,  # noqa: F401  re-exporte
                     package_key, split_key)
 
 CACHED_DAYS = 24                      # past days whose open exposures are kept sorted
+KNOWN_KEPT = 3000                     # deployments as known at some time that are kept
 
 
 class State:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
@@ -58,6 +59,7 @@ class State:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.late = []                    # (seq, day, deployment id) of each scan put into the past
         self._cover = {}
         self._days = {}                   # past day -> the exposures open at its end, sorted
+        self._known = {}                  # (deployment id, requests accepted) -> its timeline then
         self._install(reset)
 
     def _install(self, reset: dict):
@@ -155,6 +157,21 @@ class State:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 self._days.pop(next(iter(self._days)))
             self._days[day] = rows
         return rows
+
+    def known_timeline(self, deployment_id: str, horizon: int):
+        """`(scans, their days, Tracker)` of a deployment as the service knew it when it had
+        accepted `horizon` requests: without the scans that came later (those dated before the
+        present are late ones). What it shows after the day the service knew is not meant to
+        be read; so it never changes and is kept."""
+        key = (deployment_id, horizon)
+        found = self._known.get(key)
+        if found is None:
+            if len(self._known) >= KNOWN_KEPT:
+                self._known.clear()
+            scans = [s for s in self.deployments[deployment_id].scans if s.seq < horizon]
+            found = self._known[key] = (scans, [s.day for s in scans],
+                                        replay(self, deployment_id, scans))
+        return found
 
     def unknown_from(self, known: int):
         """The `seq` of the first request accepted with a day after `known`: what the service

@@ -14,7 +14,6 @@ their exposures worked out again, without those scans.
 import bisect
 
 from . import rules
-from .history import replay
 
 
 class Reading:  # pylint: disable=too-many-instance-attributes
@@ -38,10 +37,7 @@ class Reading:  # pylint: disable=too-many-instance-attributes
         start = bisect.bisect_left(state.late, (self.horizon,))
         for _, day, deployment_id in state.late[start:]:
             if day <= self.day and deployment_id not in self.redone:
-                scans = [s for s in state.deployments[deployment_id].scans
-                         if s.seq < self.horizon]
-                self.redone[deployment_id] = (scans, [s.day for s in scans], replay(
-                    state, deployment_id, scans, self.day))
+                self.redone[deployment_id] = state.known_timeline(deployment_id, self.horizon)
 
     # ---- which exposures --------------------------------------------------------------------
 
