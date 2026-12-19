@@ -24,6 +24,7 @@ stage.
 | `stage-1/` … `stage-4/` | One complete service per stage. Each has its own `Dockerfile`, `RUN.md`, source and tests. Each later folder is the previous one copied and widened. |
 | `FACTORY.md` | The factory: seats, design choices, measured time and spend, how bad work is caught, what failed before this run. |
 | `mandates/` | The standing instructions of the three seats, exactly as loaded in BAND Desktop during the run. |
+| `factory/` | The factory's tooling: each seat's settings, the reviewer's verification service, the copy script and the dispatch template. |
 | `room.json` | The unedited full download of the BAND room the run happened in. |
 | `usage.json` | Token counts per model from `python -m harness usage`. |
 | `LICENSE` | MIT. |

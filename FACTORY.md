@@ -59,7 +59,9 @@ ran the practice track and this one.
 
 ## Standing it up
 
-You need BAND Desktop, Claude Code, Git, Docker and the event kit.
+You need BAND Desktop, Claude Code, Git, Docker and the event kit. The files the steps below
+refer to are in [`factory/`](factory/README.md): each seat's settings, the reviewer's
+verification service, the copy script and the dispatch template.
 
 1. **Create three agents in BAND Desktop** with the display names above and paste each mandate
    file as the agent's instructions. Use the "owned Claude Code" runtime with the model and
@@ -76,21 +78,31 @@ You need BAND Desktop, Claude Code, Git, Docker and the event kit.
    - *Reviewer:* `git clone` into its review folder, file edits there, its own Python scripts,
      read-only Git on the result repository, the room messaging tools and the two verification
      tools below.
-3. **Give the reviewer a verification service.** A small local tool server exposes two calls.
+
+   The lists above are a summary. The exact files are in
+   [`factory/settings/`](factory/settings/).
+3. **Give the reviewer a verification service.** A small local tool server,
+   [`factory/checks-2968174ad4.py`](factory/checks-2968174ad4.py), exposes two verification
+   calls.
    `check_revision` runs the official harness in isolated mode on a named clean checkout and
    revision, for every stage up to the current one plus the next-stage probe, and writes the
    reports to a folder the reviewer can read. `exercise_revision` builds the candidate, starts
    it on an internal network and runs the reviewer's own client against it, including a
    container restart. The reviewer cannot pass arbitrary commands to Docker.
 4. **Create an empty result repository** with one empty commit, outside any preparation
-   material, and a workspace with `result/`, `builder/`, `reviews/` and `checks/`.
+   material, and a workspace with `result/`, `builder/`, `reviews/`, `checks/` and `inbox/`.
+   `inbox/` holds a plain list of the room's participants. Install
+   [`factory/copy-stage-1d5ab57ac7.py`](factory/copy-stage-1d5ab57ac7.py) where the builder
+   can run it but not change it.
 5. **Start with empty memory.** New room, new seat sessions, no saved notes.
 6. **Dispatch each stage once** to the planner and do not write in the room again until its
-   final report. Check that the result HEAD equals the accepted SHA and that earlier folders are
-   unchanged before sending the next stage.
+   final report. The message is [`factory/dispatch.md`](factory/dispatch.md) with the stage's
+   values filled in. Check that the result HEAD equals the accepted SHA and that earlier
+   folders are unchanged before sending the next stage.
 
-**Operator side.** The dispatch messages, the checks between stages, the room download and the
-writing of this file and `README.md` were done with an operator-side Claude Code session
+**Operator side.** The dispatch messages, the checks between stages, the room download, the
+measurements after the run and the writing of this file, `README.md` and `factory/README.md`
+were done with an operator-side Claude Code session
 (`claude-opus-5-5`, later `claude-fable-5-2`) working for the team's one human member. That
 session was never a participant in the room. Its only path to the seats was the four dispatch
 messages, and it is not counted in `usage.json` because it was not a seat.
@@ -169,6 +181,39 @@ reviewer's starting-policy baseline searches sets of at most four upgrades; one 
 public quarters in stage 4 was skipped for time; and export and import were not timed at the
 largest size by the reviewer.
 
+## Measured after the run
+
+After the last final report the operator measured the four accepted folders again. This
+happened outside the room, on a fresh clone, and changed nothing in the stage folders. Each service ran in a container limited to 2 CPUs and 3 GiB and was
+driven by the kit's public simulator with seeds chosen after the run.
+
+| Stage | Quarters | Loss removed vs. starting policy (lowest / mean / highest, unofficial) | Slowest response |
+|---|---|---|---|
+| 1 | 4 | 51% / 54% / 57% | 0.11 s |
+| 2 | 4 | 55% / 65% / 75% | 0.22 s |
+| 3 | 7 | 67% / 80% / 87% | 0.83 s |
+| 4 | 9 | 60% / 75% / 84% | 0.19 s |
+
+- **Coverage.** 24 quarters: 90 days, plus one of 180 days per stage, and for stages 3 and 4
+  every profile the simulator offers.
+- **No failed quarter.** The simulator reported no broken rule, no late answer and no
+  misreport in any of the 24. No container restarted or ran out of memory. Memory in use
+  after each stage's quarters was 50 to 137 MiB.
+- **The 0.83 s response.** It came from one stage 3 quarter measured while the host was under
+  other load: that quarter took 618 s of wall time, against 47 s when repeated. Every other
+  quarter stayed at or below 0.33 s, and the same quarter repeated twice on the idle machine
+  peaked at 0.25 s and 0.22 s. The limit is one second, so the margin depends on what else
+  the host is doing.
+- **Largest sizes.** Six more quarters, at least one per stage, set the simulator's sizes to
+  the spec's upper bounds for deployments, teams, packages, advisories and days (300, 20, 100,
+  600 and 180). In the four quarters of stages 3 and 4 the simulator's bundle waves add a few
+  packages and advisories on top, so those ran slightly above the spec's data volume. The
+  slowest response was 0.30 s and memory in use afterwards was at most 230 MiB.
+
+The loss figures use the reviewer seat's implementation of the starting policy, as in the
+table above. They are not the judges' score, which is capped by the organizers' own planner
+and scaled by checks this team cannot see.
+
 ## What failed before this run
 
 These runs happened while the factory was being developed. None of their code or rooms is in
@@ -206,7 +251,7 @@ this repository. Each failure changed the factory, not the product.
 - **Factory assets made before the run.** The three mandates, the per-seat allow-lists, the
   reviewer's verification service and the script that copies the last accepted folder forward.
   They were developed on the practice track and in the earlier runs described above, and were
-  not changed during the submitted run.
+  not changed during the submitted run. All but the mandates are in `factory/`.
 - **Tools.** BAND Desktop with its owned Claude Code runtime, Claude Code, Git and rootless
   Docker.
 
